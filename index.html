@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CINEMA INDEX — Watched Series Showcase</title>
+  <title>THE HITLIST — Watched Series Showcase</title>
 
   <!-- Official Netflix Sans Webfont + DM Sans Fallback -->
   <link rel="preconnect" href="https://assets.nflxext.com" crossorigin />
@@ -784,6 +784,19 @@
       cursor: pointer; transition: color 0.2s ease, transform 0.3s var(--spring-pill);
     }
     .lock-eye-btn:hover { color: #FFFFFF; transform: scale(1.06); }
+
+    .full-track-link {
+      font: 600 9.5px/1 'JetBrains Mono', monospace;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 4px 8px;
+      border-radius: 999px;
+      color: #e2e8f0;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      transition: color 0.2s ease, border-color 0.2s ease, transform 0.3s var(--spring-pill);
+    }
+    .full-track-link:hover { color: #fff; border-color: rgba(255, 255, 255, 0.45); transform: translate3d(0, -1px, 0); }
   </style>
 </head>
 <body class="is-locked min-h-screen flex flex-col selection:bg-slate-700 selection:text-white">
@@ -792,7 +805,7 @@
   </script>
 
   <!-- ===== FULL-SCREEN KINETIC SPLIT-GLASS VISIONOS LOCK GATE ===== -->
-  <div id="lock-gate" role="dialog" aria-modal="true" aria-label="Cinema Index Passcode Lock">
+  <div id="lock-gate" role="dialog" aria-modal="true" aria-label="The Hitlist Passcode Lock">
     <img id="lock-ambient-art" class="lock-ambient-art" alt="" decoding="async" />
     <div id="lock-shutter-top" class="lock-shutter lock-shutter-top" aria-hidden="true"></div>
     <div id="lock-shutter-bot" class="lock-shutter lock-shutter-bot" aria-hidden="true"></div>
@@ -807,7 +820,7 @@
       </div>
 
       <p class="font-mono text-[10px] uppercase tracking-[0.22em] text-slate-300/80 mb-1.5">PRIVATE ARCHIVE</p>
-      <h2 class="font-display text-2xl sm:text-3xl font-extrabold tracking-[0.12em] text-white uppercase mb-2">CINEMA INDEX</h2>
+      <h2 class="font-display text-2xl sm:text-3xl font-extrabold tracking-[0.12em] text-white uppercase mb-2">THE HITLIST</h2>
       <p class="text-xs text-slate-300/85 mb-7">Enter your passcode to unlock the collection.</p>
 
       <form id="lock-form" class="space-y-3.5" autocomplete="off">
@@ -848,7 +861,7 @@
     <div class="max-w-[1440px] mx-auto flex items-center justify-between gap-3 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-4">
       <div class="justify-self-start liquid-glass rounded-full px-3 sm:px-4 py-2 flex items-center gap-2.5 sm:gap-3">
         <span class="w-2.5 h-2.5 rounded-full" style="background: var(--accent); box-shadow: 0 0 10px var(--accent);"></span>
-        <span class="font-display text-xs sm:text-sm tracking-[0.1em] sm:tracking-[0.16em] text-white font-bold uppercase whitespace-nowrap">CINEMA INDEX</span>
+        <span class="font-display text-xs sm:text-sm tracking-[0.1em] sm:tracking-[0.16em] text-white font-bold uppercase whitespace-nowrap">THE HITLIST</span>
       </div>
 
       <nav id="main-nav" class="glider-wrap liquid-glass prism-glass rounded-full p-1.5 flex items-center gap-1" aria-label="Library">
@@ -1138,7 +1151,7 @@
     // =========================================================================
     // 2. DEBOUNCED CACHE & HELPERS
     // =========================================================================
-    const CACHE_KEY = 'cinema_index_media_cache_v2';
+    const CACHE_KEY = 'hitlist_media_cache_v3';
     let mediaCache = {};
     let saveCacheTimer = null;
 
@@ -1257,14 +1270,40 @@
       return { poster, summary };
     }
 
+    // Hidden per-visit random official artwork picks (zero manual switcher, fresh every load)
+    const LAST_ART_KEY = 'hitlist_last_art_v1';
+    let lastArtState = {};
+    try { lastArtState = JSON.parse(localStorage.getItem(LAST_ART_KEY) || '{}') || {}; } catch (e) {}
+    const sessionPosterPick = new Map();
+    const sessionBackdropPick = new Map();
+
+    function saveLastArtState() {
+      try { localStorage.setItem(LAST_ART_KEY, JSON.stringify(lastArtState)); } catch (e) {}
+    }
+
+    function pickFreshVariant(seriesId, kind, pool) {
+      if (!Array.isArray(pool) || !pool.length) return '';
+      if (pool.length === 1) return pool[0];
+      const key = `${seriesId}:${kind}`;
+      const prevUrl = lastArtState[key] || '';
+      const candidates = pool.filter(u => u && u !== prevUrl);
+      const list = candidates.length ? candidates : pool;
+      const chosen = list[Math.floor(Math.random() * list.length)];
+      lastArtState[key] = chosen;
+      saveLastArtState();
+      return chosen;
+    }
+
     async function fetchSeriesBase(series) {
       const cached = mediaCache[series.id];
-      if (cached && cached.baseLoaded && cached.poster) return cached;
+      if (cached && cached.baseLoaded && Array.isArray(cached.posters) && cached.posters.length) return cached;
 
       const entry = cached || {
         tvmazeId: null,
         poster: '',
         backdrop: '',
+        posters: [],
+        backdrops: [],
         summary: '',
         premiered: String(series.year),
         ended: '',
@@ -1274,6 +1313,12 @@
         episodes: [],
         baseLoaded: false,
         deepLoaded: false
+      };
+      if (!Array.isArray(entry.posters)) entry.posters = entry.poster ? [entry.poster] : [];
+      if (!Array.isArray(entry.backdrops)) entry.backdrops = entry.backdrop ? [entry.backdrop] : [];
+
+      const addUnique = (arr, url) => {
+        if (url && !arr.includes(url)) arr.push(url);
       };
 
       let show = null;
@@ -1292,7 +1337,10 @@
 
       if (show) {
         entry.tvmazeId = show.id;
-        if (show.image?.original) entry.poster = show.image.original;
+        if (show.image?.original) {
+          entry.poster = show.image.original;
+          addUnique(entry.posters, show.image.original);
+        }
         if (show.summary) entry.summary = stripHtml(show.summary);
         if (show.premiered) entry.premiered = show.premiered;
         if (show.ended) entry.ended = show.ended;
@@ -1301,26 +1349,28 @@
         if (show.runtime || show.averageRuntime) entry.runtime = show.runtime || show.averageRuntime;
       }
 
-      if (!entry.poster && series.wiki) {
-        const wiki = await fetchWikipediaFallback(series.wiki);
-        if (wiki.poster) entry.poster = wiki.poster;
-        if (!entry.summary && wiki.summary) entry.summary = wiki.summary;
-      }
-
-      if (entry.tvmazeId && !entry.backdrop) {
+      if (entry.tvmazeId) {
         try {
           const imgs = await queuedFetch(`https://api.tvmaze.com/shows/${entry.tvmazeId}/images`);
           if (Array.isArray(imgs)) {
-            const bg = imgs.find(im => im.type === 'background' && im.resolutions?.original?.url)
-                    || imgs.find(im => im.type === 'banner' && im.resolutions?.original?.url);
-            if (bg) entry.backdrop = bg.resolutions.original.url;
-            if (!entry.poster) {
-              const p = imgs.find(im => im.type === 'poster' && im.resolutions?.original?.url);
-              if (p) entry.poster = p.resolutions.original.url;
+            for (const im of imgs) {
+              const url = im.resolutions?.original?.url;
+              if (!url) continue;
+              if (im.type === 'poster') addUnique(entry.posters, url);
+              else if (im.type === 'background' || im.type === 'banner') addUnique(entry.backdrops, url);
             }
           }
         } catch (e) {}
       }
+
+      if (!entry.posters.length && series.wiki) {
+        const wiki = await fetchWikipediaFallback(series.wiki);
+        if (wiki.poster) addUnique(entry.posters, wiki.poster);
+        if (!entry.summary && wiki.summary) entry.summary = wiki.summary;
+      }
+
+      if (entry.posters.length) entry.poster = entry.posters[0];
+      if (entry.backdrops.length) entry.backdrop = entry.backdrops[0];
 
       entry.baseLoaded = true;
       mediaCache[series.id] = entry;
@@ -1357,8 +1407,24 @@
       return entry;
     }
 
-    const getPosterUrl = (s) => mediaCache[s.id]?.poster || '';
-    const getBackdropUrl = (s) => mediaCache[s.id]?.backdrop || mediaCache[s.id]?.poster || '';
+    const getPosterUrl = (s) => {
+      const c = mediaCache[s.id];
+      if (!c) return '';
+      if (!sessionPosterPick.has(s.id)) {
+        const pool = (Array.isArray(c.posters) && c.posters.length) ? c.posters : (c.poster ? [c.poster] : []);
+        if (pool.length) sessionPosterPick.set(s.id, pickFreshVariant(s.id, 'p', pool));
+      }
+      return sessionPosterPick.get(s.id) || c.poster || '';
+    };
+    const getBackdropUrl = (s) => {
+      const c = mediaCache[s.id];
+      if (!c) return '';
+      if (!sessionBackdropPick.has(s.id)) {
+        const pool = (Array.isArray(c.backdrops) && c.backdrops.length) ? c.backdrops : (c.backdrop ? [c.backdrop] : []);
+        if (pool.length) sessionBackdropPick.set(s.id, pickFreshVariant(s.id, 'b', pool));
+      }
+      return sessionBackdropPick.get(s.id) || c.backdrop || getPosterUrl(s);
+    };
     const getSeasonCount = (s) => {
       const eps = mediaCache[s.id]?.episodes || [];
       return eps.length ? new Set(eps.map(e => e.season)).size : (s.fallbackSeasons || 1);
@@ -2435,85 +2501,125 @@
       's-01': [
         { label: 'Main Theme', queries: ['Stranger Things Kyle Dixon Michael Stein', 'Stranger Things Main Theme'] },
         { label: 'Running Up That Hill', queries: ['Running Up That Hill Kate Bush'] },
-        { label: 'Should I Stay or Should I Go', queries: ['Should I Stay or Should I Go The Clash'] }
+        { label: 'Should I Stay or Should I Go', queries: ['Should I Stay or Should I Go The Clash'] },
+        { label: 'Master of Puppets', queries: ['Master of Puppets Metallica'] },
+        { label: 'Every Breath You Take', queries: ['Every Breath You Take The Police'] }
       ],
       's-02': [
         { label: 'My Life Is Going On', queries: ['My Life Is Going On Cecilia Krull'] },
         { label: 'Bella Ciao', queries: ['Bella Ciao Manu Pilas', 'Bella Ciao La Casa de Papel'] },
-        { label: 'Ti Amo', queries: ['Ti Amo Umberto Tozzi'] }
+        { label: 'Ti Amo', queries: ['Ti Amo Umberto Tozzi'] },
+        { label: 'Centro di Gravità Permanente', queries: ['Centro di Gravita Permanente Franco Battiato'] },
+        { label: 'Fix You', queries: ['Fix You Coldplay'] }
       ],
       's-03': [
         { label: 'Scam 1992 Theme', queries: ['Scam 1992 Theme Music Achint', 'Scam 1992 Achint'] },
-        { label: 'Rishton Ke Saare Manzar', queries: ['Rishton Ke Saare Manzar Achint', 'Scam 1992 Soundtrack Achint'] }
+        { label: 'Rishton Ke Saare Manzar', queries: ['Rishton Ke Saare Manzar Achint'] },
+        { label: 'Bandra', queries: ['Bandra Achint Scam 1992'] },
+        { label: 'The Big Bull', queries: ['The Big Bull Achint Scam 1992', 'Scam 1992 Soundtrack Achint'] },
+        { label: 'Dhandha', queries: ['Dhandha Achint', 'Scam 1992 Background Music'] }
       ],
       's-04': [
         { label: 'Way Back Then', queries: ['Way Back Then Jung Jaeil'] },
         { label: 'Pink Soldiers', queries: ['Pink Soldiers 23 Squid Game', 'Pink Soldiers 23'] },
-        { label: 'Fly Me to the Moon', queries: ['Fly Me to the Moon Joo Won', 'Fly Me to the Moon Frank Sinatra'] }
+        { label: 'Fly Me to the Moon', queries: ['Fly Me to the Moon Joo Won', 'Fly Me to the Moon Frank Sinatra'] },
+        { label: 'Unfolded...', queries: ['Unfolded Jung Jaeil Squid Game'] },
+        { label: 'The Rope Is Tied', queries: ['The Rope Is Tied Jung Jaeil'] }
       ],
       's-05': [
         { label: 'Main Title', queries: ['All of Us Are Dead Main Title', 'All of Us Are Dead Soundtrack'] },
-        { label: 'Hyo-San Outbreak', queries: ['All of Us Are Dead Mowg', 'All of Us Are Dead Theme'] }
+        { label: 'Hyo-San Outbreak', queries: ['All of Us Are Dead Mowg', 'All of Us Are Dead Theme'] },
+        { label: 'Zombie Chase', queries: ['All of Us Are Dead Original Soundtrack'] },
+        { label: 'Rooftop Fire', queries: ['All of Us Are Dead Score'] },
+        { label: 'We Will Survive', queries: ['All of Us Are Dead Ending Theme'] }
       ],
       's-06': [
         { label: 'Main Titles', queries: ['Wednesday Main Titles Danny Elfman', 'Wednesday Danny Elfman'] },
         { label: 'Goo Goo Muck', queries: ['Goo Goo Muck The Cramps'] },
-        { label: 'Paint It Black', queries: ['Paint It Black Wednesday Cello', 'Paint It Black The Rolling Stones'] }
+        { label: 'Paint It Black', queries: ['Paint It Black Wednesday Cello', 'Paint It Black The Rolling Stones'] },
+        { label: 'Bloody Mary', queries: ['Bloody Mary Lady Gaga'] },
+        { label: 'Nothing Else Matters', queries: ['Nothing Else Matters Apocalyptica'] }
       ],
       's-07': [
         { label: 'Main Theme', queries: ['The Last of Us Gustavo Santaolalla', 'The Last of Us Main Theme'] },
         { label: 'Never Let Me Down Again', queries: ['Never Let Me Down Again Depeche Mode'] },
-        { label: 'Long Long Time', queries: ['Long Long Time Linda Ronstadt'] }
+        { label: 'Long Long Time', queries: ['Long Long Time Linda Ronstadt'] },
+        { label: 'Take On Me', queries: ['Take On Me a-ha'] },
+        { label: 'All Gone (No Escape)', queries: ['All Gone No Escape Gustavo Santaolalla'] }
       ],
       's-08': [
         { label: 'Main Title', queries: ['Locke and Key Torin Borrowdale', 'Locke Key Main Title'] },
-        { label: 'Keyhouse Score', queries: ['Keyhouse Torin Borrowdale', 'Welcome to Keyhouse Torin Borrowdale'] }
+        { label: 'Keyhouse Score', queries: ['Keyhouse Torin Borrowdale', 'Welcome to Keyhouse Torin Borrowdale'] },
+        { label: 'Head Key', queries: ['Head Key Torin Borrowdale'] },
+        { label: 'The Omega Door', queries: ['Omega Door Torin Borrowdale'] },
+        { label: 'Whispering Iron', queries: ['Locke Key Soundtrack Torin Borrowdale'] }
       ],
       's-09': [
         { label: 'Main Theme', queries: ['Physics Wallah Theme', 'Physics Wallah'] },
-        { label: 'Aarambh Hai Prachand', queries: ['Aarambh Hai Prachand Piyush Mishra', 'Kar Har Maidaan Fateh'] }
+        { label: 'Aarambh Hai Prachand', queries: ['Aarambh Hai Prachand Piyush Mishra'] },
+        { label: 'Kar Har Maidaan Fateh', queries: ['Kar Har Maidaan Fateh Sukhwinder Singh'] },
+        { label: 'Lakshya', queries: ['Lakshya Shankar Ehsaan Loy'] },
+        { label: 'Zinda', queries: ['Zinda Siddharth Mahadevan'] }
       ],
       's-10': [
         { label: 'Main Title Theme', queries: ['Breaking Bad Main Title Theme Dave Porter', 'Breaking Bad Dave Porter'] },
         { label: 'Baby Blue', queries: ['Baby Blue Badfinger'] },
-        { label: 'Crystal Blue Persuasion', queries: ['Crystal Blue Persuasion Tommy James'] }
+        { label: 'Crystal Blue Persuasion', queries: ['Crystal Blue Persuasion Tommy James'] },
+        { label: 'DLZ', queries: ['DLZ TV On The Radio'] },
+        { label: 'El Paso', queries: ['El Paso Marty Robbins'] }
       ],
       's-11': [
         { label: 'Main Title', queries: ['Main Title Game of Thrones Ramin Djawadi', 'Game of Thrones Ramin Djawadi'] },
         { label: 'Light of the Seven', queries: ['Light of the Seven Ramin Djawadi'] },
-        { label: 'The Rains of Castamere', queries: ['The Rains of Castamere Ramin Djawadi'] }
+        { label: 'The Rains of Castamere', queries: ['The Rains of Castamere Ramin Djawadi'] },
+        { label: 'The Night King', queries: ['The Night King Ramin Djawadi'] },
+        { label: 'Jenny of Oldstones', queries: ['Jenny of Oldstones Florence The Machine'] }
       ],
       's-12': [
         { label: 'The Prince That Was Promised', queries: ['The Prince That Was Promised Ramin Djawadi', 'House of the Dragon Ramin Djawadi'] },
         { label: 'The Crown of Jaehaerys', queries: ['The Crown of Jaehaerys Ramin Djawadi'] },
-        { label: 'Protector of the Realm', queries: ['Protector of the Realm Ramin Djawadi'] }
+        { label: 'Protector of the Realm', queries: ['Protector of the Realm Ramin Djawadi'] },
+        { label: 'Bloodlines Will Burn', queries: ['Bloodlines Will Burn Ramin Djawadi'] },
+        { label: 'The Green Dress', queries: ['The Green Dress Ramin Djawadi'] }
       ],
       's-13': [
         { label: 'Main Titles', queries: ['Prison Break Main Titles Ramin Djawadi', 'Prison Break Ramin Djawadi'] },
-        { label: 'Strings of Prisoners', queries: ['Strings of Prisoners Ramin Djawadi', 'Prison Break Score Ramin Djawadi'] }
+        { label: 'Strings of Prisoners', queries: ['Strings of Prisoners Ramin Djawadi'] },
+        { label: 'Nine Thou', queries: ['Nine Thou Styles of Beyond'] },
+        { label: 'Teardrop', queries: ['Teardrop Massive Attack'] },
+        { label: 'Lay It Down Slow', queries: ['Lay It Down Slow Spiritualized'] }
       ],
       's-14': [
         { label: 'All For Us', queries: ['All For Us Labrinth Zendaya'] },
         { label: 'Formula', queries: ['Formula Labrinth'] },
-        { label: "Still Don't Know My Name", queries: ['Still Dont Know My Name Labrinth'] }
+        { label: "Still Don't Know My Name", queries: ['Still Dont Know My Name Labrinth'] },
+        { label: 'Forever', queries: ['Forever Labrinth'] },
+        { label: 'Mount Everest', queries: ['Mount Everest Labrinth'] }
       ],
       's-15': [
         { label: 'Fragile', queries: ['Fragile Sting', 'Fragile Adolescence'] },
-        { label: 'Adolescence Score', queries: ['Adolescence Aaron May', 'Adolescence Soundtrack'] }
+        { label: 'Adolescence Score', queries: ['Adolescence Aaron May', 'Adolescence Soundtrack'] },
+        { label: 'Take On Me (Acoustic)', queries: ['Take On Me MTV Unplugged a-ha'] },
+        { label: 'Mad World', queries: ['Mad World Gary Jules'] },
+        { label: 'Experience', queries: ['Experience Ludovico Einaudi'] }
       ],
       's-16': [
         { label: 'Walking All Day', queries: ['Walking All Day Graham Coxon', 'End of the Fucking World Graham Coxon'] },
         { label: 'Laughing on the Outside', queries: ['Laughing on the Outside Bernadette Carroll'] },
-        { label: "Settin' the Woods on Fire", queries: ['Settin the Woods on Fire Hank Williams'] }
+        { label: "Settin' the Woods on Fire", queries: ['Settin the Woods on Fire Hank Williams'] },
+        { label: 'The End of the World', queries: ['The End of the World Skeeter Davis'] },
+        { label: 'Lonesome Town', queries: ['Lonesome Town Ricky Nelson'] }
       ],
       's-17': [
         { label: 'Main Theme', queries: ['The Boys Christopher Lennertz', 'Translucent Explodes Christopher Lennertz'] },
         { label: 'Bones', queries: ['Bones Imagine Dragons'] },
-        { label: 'Pressure', queries: ['Pressure Billy Joel'] }
+        { label: 'Pressure', queries: ['Pressure Billy Joel'] },
+        { label: 'London Calling', queries: ['London Calling The Clash'] },
+        { label: 'Sympathy for the Devil', queries: ['Sympathy for the Devil The Rolling Stones'] }
       ]
     };
 
-    const TRACK_CACHE_KEY = 'cinema_index_tracks_v2';
+    const TRACK_CACHE_KEY = 'cinema_index_tracks_v3';
     const MUTE_PREF_KEY = 'cinema_index_muted_v1';
     let trackCache = {};       // Permanent iTunes URLs keyed by `${seriesId}:${trackIdx}`
     let sessionTracks = {};    // In-memory cache (includes Deezer session URLs)
@@ -2540,9 +2646,8 @@
     }
 
     function getTrackRingColor(series, idx) {
-      if (idx === 1) return '#F59E0B';
-      if (idx === 2) return '#38BDF8';
-      return series.accent;
+      const palette = [series.accent, '#F59E0B', '#38BDF8', '#A855F7', '#10B981'];
+      return palette[idx % palette.length];
     }
 
     function getTrackGrooveAngle(idx) {
@@ -2660,6 +2765,11 @@
       if (trackInFlight.has(key)) return trackInFlight.get(key);
 
       const spec = tracks[safeIdx];
+      if (spec.audioUrl) {
+        const localHit = { url: spec.audioUrl, track: spec.label, artist: series.title, persistent: false };
+        sessionTracks[key] = localHit;
+        return localHit;
+      }
       const job = (async () => {
         for (const q of spec.queries) {
           try {
@@ -2800,6 +2910,10 @@
         const info = sessionTracks[key];
         const s = SERIES_MAP.get(collSel);
         const spec = s ? getTracksForSeries(s)[activeTrackIdx] : null;
+        const fullLink = $('audio-full-link');
+        if (fullLink && spec) {
+          fullLink.href = `https://music.youtube.com/search?q=${encodeURIComponent((info && info.track ? `${info.track} ${info.artist || ''}` : spec.queries[0]).trim())}`;
+        }
         if (statusOverride === 'Loading Track...') {
           trackLabel.textContent = spec ? `Loading ${spec.label}...` : 'Fetching official track...';
         } else if (info) {
@@ -3446,7 +3560,10 @@
               <div class="flex-1 min-w-0">
                 <div class="flex items-center justify-between gap-2 mb-1.5">
                   <p id="audio-track-label" class="text-xs font-bold text-white truncate">${escapeHtml(initialTrackText)}</p>
-                  <span id="audio-time" class="font-mono text-[10px] text-slate-300 shrink-0">0:00 / 0:30</span>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <a id="audio-full-link" href="https://music.youtube.com/search?q=${encodeURIComponent(tracks[0].queries[0])}" target="_blank" rel="noopener noreferrer" class="full-track-link" title="Open full-length track">Full ↗</a>
+                    <span id="audio-time" class="font-mono text-[10px] text-slate-300">0:00 / 0:30</span>
+                  </div>
                 </div>
                 <div id="audio-scrub" class="audio-scrub" title="Click to seek track">
                   <div id="audio-scrub-fill" class="audio-scrub-fill"></div>
@@ -3888,6 +4005,7 @@
       const lockBtn = $('lock-now-btn');
       if (lockBtn) lockBtn.addEventListener('click', lockArchiveNow);
     }
+
 
     window.addEventListener('DOMContentLoaded', () => {
       initLockGate();
